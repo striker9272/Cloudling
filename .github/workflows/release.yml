@@ -76,6 +76,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       - name: Build release binary
+        env:
+          # Keep bundled C libraries (including SQLite) usable on pre-AVX CPUs.
+          CFLAGS_x86_64_unknown_linux_musl: -march=x86-64 -mtune=generic
         run: cargo build --release -p cloudling-cli --target ${{ matrix.target }}
 
       - name: Package artifact and checksum
@@ -136,6 +139,30 @@ jobs:
           dpkg-deb --info "dist/${deb}"
           dpkg-deb --contents "dist/${deb}"
           ls -la dist
+
+      - name: Test packaged Linux server on a CPU without AVX
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y qemu-user
+          work="$(mktemp -d)"
+          dpkg-deb -x "dist/$DEB_NAME" "$work/pkg"
+          export HOME="$work/home" CLOUDLING_UI_DATA_DIR="$work/ui"
+          mkdir -p "$HOME"
+          bind=127.0.0.1:18497
+          qemu-x86_64 -cpu qemu64 "$work/pkg/usr/bin/cloudling" \
+            --model openai/smoke --permission-mode read-only openai-serve --bind "$bind" --ui &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if ! kill -0 "$server" 2>/dev/null; then wait "$server"; exit 1; fi
+            if curl -fs --max-time 1 "http://$bind/health" | jq -e '.ok == true'; then break; fi
+            sleep 1
+          done
+          curl -fsS --max-time 2 "http://$bind/health" | jq -e '.ok == true'
+          curl -fsS --max-time 2 "http://$bind/ui/dialogs" | jq -e '. == []'
+          test -s "$CLOUDLING_UI_DATA_DIR/dialogs.sqlite"
 
       # macOS desktop artifact: a .dmg holding a "Cloudling.app" bundle so it
       # installs by drag-to-Applications and launches the tray role on a double
