@@ -18,12 +18,13 @@ use axum::middleware;
 use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use runtime::tool_access::ToolAccess;
 use runtime::{ConversationMessage, PermissionMode};
 use serde::Serialize;
 
 use chat::chat_completions;
 use ui::{
-    ui_answer, ui_auth_middleware, ui_browse, ui_check_backend, ui_config_get, ui_config_save,
+    ui_answer, ui_auth_middleware, ui_check_backend, ui_config_get, ui_config_save,
     ui_css, ui_dialog_delete, ui_dialog_get, ui_dialog_put, ui_dialogs_list, ui_index, ui_js,
     ui_kv_get, ui_kv_put, ui_model_info, ui_preset_delete, ui_preset_put, ui_presets_list,
     ui_settings_get, ui_settings_save_restart, ui_summarize, ui_title,
@@ -34,13 +35,15 @@ use voice::{
 };
 
 pub(crate) struct OpenAiServerState {
-    // Engine model, served id, and permission mode are mutable behind locks so the UI
+    // Engine model, served id, and tool access are mutable behind locks so the UI
     // "Save" applies live without a process restart (see `apply_settings`). The chat
     // path reads them per request via the accessor methods below.
     backend_model: std::sync::RwLock<String>,
     served_model_id: std::sync::RwLock<String>,
     allowed_tools: Option<crate::AllowedToolSet>,
-    permission_mode: std::sync::RwLock<PermissionMode>,
+    access: std::sync::Mutex<(ToolAccess, u64)>,
+    tools_disabled_by_cli: bool,
+    tool_settings_available: bool,
     /// Dialog persistence for the built-in UI. `Some` only when `--ui` is on and the
     /// store opened successfully; the chat path never touches it.
     dialog_store: Option<Arc<crate::dialog_store::DialogStore>>,
@@ -82,11 +85,27 @@ impl OpenAiServerState {
             .clone()
     }
 
-    pub(crate) fn permission_mode(&self) -> PermissionMode {
-        *self
-            .permission_mode
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn access_snapshot(&self) -> (ToolAccess, u64) {
+        *self.access.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn request_tool_access(&self, snapshot: (ToolAccess, u64), warmup: bool) -> ToolAccess {
+        if !warmup && self.access_snapshot() == snapshot {
+            snapshot.0
+        } else {
+            ToolAccess::Off
+        }
+    }
+
+    fn tool_access_help(&self) -> &'static str {
+        if self.tools_disabled_by_cli {
+            "The server launch option locks tools off. Only the server operator can change it at startup."
+        } else if self.tool_settings_available {
+            "In Cloudling Settings > Security > Access level, the user can enable tools by selecting \
+             Ask before each call or Full access and clicking Save. The change applies to the next message."
+        } else {
+            "The server operator controls tool access. This server has no active tool settings UI."
+        }
     }
 
     /// Register an in-flight interactive question batch; the returned receiver yields the
@@ -127,7 +146,7 @@ impl OpenAiServerState {
     /// Apply edited engine settings to the live state (no restart). `OPENAI_BASE_URL`,
     /// `OPENAI_API_KEY`, and `CLAWD_WEB_SEARCH_BASE_URL` are read from the process
     /// environment per request, so the caller sets those via `std::env::set_var`; the
-    /// model, served id, and permission mode are held here and updated in place.
+    /// model and served id are held here and updated in place.
     pub(crate) fn apply_settings(&self, updates: &std::collections::HashMap<String, String>) {
         if let Some(model) = updates.get("OPENAI_MODEL") {
             *self
@@ -142,15 +161,6 @@ impl OpenAiServerState {
             .served_model_id
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = served;
-        if let Some(label) = updates
-            .get("CLAW_PERMISSION_MODE")
-            .and_then(|value| crate::normalize_permission_mode(value))
-        {
-            *self
-                .permission_mode
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = crate::permission_mode_from_label(label);
-        }
     }
 }
 
@@ -194,24 +204,38 @@ pub(super) fn load_env_file_into_process(path: &std::path::Path) {
     }
 }
 
-/// Resolve the effective permission (access) mode for a serve/tray launch.
-///
-/// `Some` is an explicit `--permission-mode` CLI override and is used as-is. `None`
-/// means no flag was given: adopt the persisted `CLAW_PERMISSION_MODE` — read from the
-/// process environment *after* the env file has been loaded by
-/// [`load_env_file_into_process`] — and fall back to read-only when nothing is
-/// persisted. This is the symmetric counterpart to re-reading `OPENAI_MODEL` from the
-/// env after load, and fixes a saved access mode silently reverting to read-only on a
-/// relaunch (e.g. after upgrading the binary without clearing settings).
-fn resolve_serve_permission_mode(explicit: Option<PermissionMode>) -> PermissionMode {
-    if let Some(mode) = explicit {
-        return mode;
+/// Resolve the saved access setting or migrate the effective legacy preset.
+fn initial_access(explicit: Option<PermissionMode>) -> ToolAccess {
+    let path = ui::config_settings_path();
+    let config: serde_json::Value = match std::fs::read(path) {
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(value) => value,
+            Err(_) => return ToolAccess::Off,
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::Value::Null,
+        Err(_) => return ToolAccess::Off,
+    };
+    if explicit.is_some_and(|mode| mode != PermissionMode::DangerFullAccess) {
+        return ToolAccess::Off;
     }
-    std::env::var("CLAW_PERMISSION_MODE")
-        .ok()
-        .and_then(|value| crate::normalize_permission_mode(&value))
-        .map(crate::permission_mode_from_label)
-        .unwrap_or(PermissionMode::ReadOnly)
+    if let Some(value) = config.get("toolAccess") {
+        return serde_json::from_value(value.clone()).unwrap_or(ToolAccess::Off);
+    }
+    if let Some(label) = std::env::var("CLOUDLING_TOOL_ACCESS").ok().filter(|v| !v.is_empty()) {
+        return serde_json::from_value(serde_json::Value::String(label)).unwrap_or(ToolAccess::Off);
+    }
+    let old = explicit.map(|mode| mode.as_str().to_string())
+        .or_else(|| std::env::var("CLAW_PERMISSION_MODE").ok());
+    migrate_access(old.as_deref().filter(|v| !v.is_empty()), &config)
+}
+
+fn migrate_access(old: Option<&str>, config: &serde_json::Value) -> ToolAccess {
+    let scope = config.pointer("/sandbox/filesystemMode").and_then(serde_json::Value::as_str);
+    match (old, scope) {
+        (Some("danger-full-access"), Some("off")) => ToolAccess::Full,
+        (None, None) if config.get("workspaceFolder").is_none() => ToolAccess::Ask,
+        _ => ToolAccess::Off,
+    }
 }
 
 #[derive(Serialize)]
@@ -281,7 +305,7 @@ async fn serve(
     // (Some) wins; otherwise adopt the persisted CLAW_PERMISSION_MODE so a mode saved in
     // the UI takes effect at startup instead of silently reverting to read-only after a
     // relaunch (the env file is the same source systemd loads as `EnvironmentFile`).
-    let permission_mode = resolve_serve_permission_mode(permission_mode);
+    let access = initial_access(permission_mode);
     // Dialog persistence is opt-in with the UI; a failure to open it disables storage
     // but never blocks serving.
     let dialog_store = if ui {
@@ -311,7 +335,9 @@ async fn serve(
         backend_model: std::sync::RwLock::new(model),
         served_model_id: std::sync::RwLock::new(served_model_id),
         allowed_tools,
-        permission_mode: std::sync::RwLock::new(permission_mode),
+        access: std::sync::Mutex::new((access, 0)),
+        tools_disabled_by_cli: permission_mode.is_some_and(|mode| mode != PermissionMode::DangerFullAccess),
+        tool_settings_available: ui && (addr.ip().is_loopback() || ui_token.is_some()),
         dialog_store,
         ui_token,
         bind_is_loopback: addr.ip().is_loopback(),
@@ -351,7 +377,6 @@ async fn serve(
             .route("/ui/check-tts", post(ui_check_tts))
             .route("/ui/check-stt", post(ui_check_stt))
             .route("/ui/model-info", get(ui_model_info))
-            .route("/ui/browse", get(ui_browse))
             .route("/ui/answer", post(ui_answer))
             .route("/ui/title", post(ui_title))
             .route("/ui/summarize", post(ui_summarize))
@@ -428,4 +453,20 @@ fn create_engine_session(
         history,
         system_additions,
     )
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::{migrate_access, ToolAccess};
+    use serde_json::json;
+
+    #[test]
+    fn migrating_a_folder_never_grants_full_access() {
+        let folder = json!({"workspaceFolder":"project","sandbox":{"filesystemMode":"allow-list"}});
+        assert!(matches!(migrate_access(Some("danger-full-access"), &folder), ToolAccess::Off));
+        let unrestricted = json!({"sandbox":{"filesystemMode":"off"}});
+        assert!(matches!(migrate_access(Some("danger-full-access"), &unrestricted), ToolAccess::Full));
+        assert!(matches!(migrate_access(Some("read-only"), &unrestricted), ToolAccess::Off));
+        assert!(matches!(migrate_access(None, &json!({})), ToolAccess::Ask));
+    }
 }

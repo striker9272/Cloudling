@@ -11,7 +11,7 @@ the UI.
 Add the `--ui` flag to the `openai-serve` command:
 
 ```bash
-cloudling --permission-mode read-only openai-serve --bind 127.0.0.1:4097 --ui
+cloudling openai-serve --bind 127.0.0.1:4097 --ui
 ```
 
 With `--ui` the server adds:
@@ -61,9 +61,9 @@ re-entering your backend.
 | `CLOUDLING_OPENAI_UI` | *(unset)* | Set to `1` by the installer's UI mode. The generated service wrapper turns it into the `--ui` flag and relaxes the backend requirement so the service can start unconfigured. Read by the wrapper, not by `cloudling` itself. |
 
 The UI also reads and writes the access/permission config in `settings.json`
-(`filesystemMode`, `workspaceFolder`, `trustedRoots`, `permissions`, `mcpServers`;
+(`toolAccess`, `mcpServers`;
 via `/ui/config`) and the agent backend settings (`OPENAI_BASE_URL`,
-`OPENAI_MODEL`, `CLAW_PERMISSION_MODE`, `CLAWD_WEB_SEARCH_BASE_URL`, …) through
+`OPENAI_MODEL`, `CLAWD_WEB_SEARCH_BASE_URL`, …) through
 the env file above. Backend timeout/retry tuning is via the `CLAW_BACKEND_*`
 variables documented in [`../USAGE.md`](../USAGE.md).
 
@@ -116,23 +116,19 @@ The right-hand drawer groups settings into:
   [Voice input](#voice-input)); saved to the env file, applied live.
 - **Tools** — configure MCP servers (`mcpServers` in `settings.json`); applied on
   the next message, no restart. See [MCP servers](#mcp-servers) below.
-- **Security** — a single **Access level** preset that the UI maps onto the
-  underlying axes (applied on the next message, no restart):
-  - *Read-only* — read and search files anywhere on the machine; no writes or
-    shell commands (`CLAW_PERMISSION_MODE=read-only`, `filesystemMode=off`).
-  - *Working folder* — the built-in file tools (read/write/edit/search) are
-    confined to a working folder you pick (`danger-full-access` + `filesystemMode=allow-list`
-    with the folder in the allowed roots). A **Browse** button opens a server-side folder
-    picker (lists directories and drives/mounts on the host). **Caveat:** shell commands
-    (`bash`) run as your OS user and are **not** OS-confined to the folder — a command can
-    still read/write outside it. Treat the folder as a guardrail for the file tools, not an
-    OS sandbox for the shell. Real command isolation needs Linux namespaces (see the sandbox
-    section) or a container.
-  - *Full access* — unrestricted (`danger-full-access`, `filesystemMode=off`).
-
-  The working folder is the `workspaceFolder` key in `settings.json`. The bash
-  namespace sandbox is no longer exposed here (confinement is the working folder);
-  trusted extra roots and allow/deny permission rules live under **Advanced**.
+- **Security** — choose the tool access mode for server conversations. **Tools off**
+  omits tool definitions from model requests. **Ask before each call** shows the
+  tool and its arguments in the built-in UI. Each approval is single-use. Voice
+  calls show the same buttons and keep the permission prompt silent. Ending the call cancels
+  a pending approval. Clients without interactive approval support receive a
+  tool error. **Full access** runs tools with their host's privileges.
+  The system prompt identifies the assistant as a Cloudling agent, respects the
+  name in the active preset, and tells the model which tool mode applies to the request.
+  When asked about enabling tools, the assistant can point to the access setting
+  or explain a server launch restriction. Tool definitions are sent only when enabled.
+  Speech input and output work in all three modes. Saving a different mode
+  cancels outstanding approvals. On upgrade, the old read-only and working-folder
+  presets start with tools off. Explicitly select a mode to change access.
 
 ## MCP servers
 

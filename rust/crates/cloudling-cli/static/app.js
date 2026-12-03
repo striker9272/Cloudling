@@ -32,20 +32,19 @@
       'settings.tools':'Tools','settings.mcpServers':'MCP servers',
       'settings.mcpNote':'An MCP server is an external program that gives the model new tools (they appear in chat as <b>mcp__name__*</b>). The stdio transport is supported: the given command runs for the duration of each reply.',
       'settings.mcpAdd':'+ Add server','settings.applyNextMsg':'Applies from the next message — no restart needed.',
-      'settings.security':'Security','settings.accessLevel':'Access level','settings.workFolder':'Working folder',
-      'settings.workFolderPh':'path to the working folder','settings.pickFolder':'Pick a folder on the server',
-      'settings.advanced':'Advanced','settings.trustedRoots':'Additional trusted folders',
-      'settings.trustedRootsNote':'Folders outside the working one that the agent may also access (in “Working folder” mode). One path per line.',
-      'settings.trustedRootsPh':'e.g. /home/user/shared','settings.toolRules':'Tool access rules',
-      'settings.toolRulesNote':'Fine-tuning for advanced users: which tools to always allow or deny. One rule per line.',
-      'settings.allow':'Allow','settings.deny':'Deny','settings.rulePh':'One rule per line',
+      'settings.security':'Security','settings.accessLevel':'Access level',
       'settings.saving':'Saving…','settings.saveErrEngine':'Couldn’t save — enter a valid engine URL',
       'settings.serverNoReturn':'The server didn’t come back — check manually','settings.saveErr':'Couldn’t save: {msg}',
       'settings.savedNextMsg':'Saved — applies from the next message',
-      'access.read':'Read-only','access.workspace':'Working folder','access.full':'Full access',
-      'access.readNote':'The agent reads files and searches the whole computer, but changes nothing and runs no commands.',
-      'access.workspaceNote':'The agent reads, edits files and runs commands — only in the working folder (and its own temp scratch). Nothing else is touched.',
-      'access.fullNote':'The agent reads, edits and runs anything anywhere on this machine. No restrictions.',
+      'access.off':'Tools off',
+      'access.ask':'Ask before each call',
+      'access.full':'Full access',
+      'access.offNote':'Chat without tool calls or tool descriptions.',
+      'access.askNote':'Review the tool and arguments before each call.',
+      'access.fullNote':'Connected tools can run with the permissions of their host.',
+      'approval.title':'Allow this tool call?',
+      'approval.once':'Allow once',
+      'approval.deny':'Decline',
       'home.sub':'A local agent with tools and web search. Describe a task — cloudling answers and reaches for tools when needed.',
       'home.composerPh':'Ask or give a task…','dialog.composerPh':'Reply…',
       'composer.attach':'Attach a file','composer.send':'Send','composer.stop':'Stop',
@@ -72,7 +71,6 @@
       'token.disabledText':'CLOUDLING_UI_TOKEN is not set on the server and the address is reachable beyond localhost — chats and settings are disabled. Set CLOUDLING_UI_TOKEN in the service settings file and restart it.',
       'token.wrong':'That token didn’t work. Use the CLOUDLING_UI_TOKEN value from the server settings.',
       'token.serverStatus':'The server responded {status}.','token.serverUnreachable':'The server is unreachable.',
-      'browse.title':'Folder on this server','browse.pick':'Pick this folder','browse.empty':'No subfolders.',
       'chat.thinking':'cloudling is thinking…','chat.stopped':'Stopped',
       'reason.title':'Reasoning','reason.live':'Reasoning…',
       'tool.done':'done','tool.failed':'failed','tool.noOutput':'(no output)','tool.genericName':'Tool','tool.stopped':'stopped',
@@ -134,20 +132,19 @@
       'settings.tools':'Инструменты','settings.mcpServers':'Серверы MCP',
       'settings.mcpNote':'MCP-сервер — внешняя программа, которая добавляет модели новые инструменты (в чате они видны как <b>mcp__имя__*</b>). Поддерживается транспорт stdio: указанная команда запускается на время каждого ответа.',
       'settings.mcpAdd':'+ Добавить сервер','settings.applyNextMsg':'Применяется со следующего сообщения — перезапуск не нужен.',
-      'settings.security':'Безопасность','settings.accessLevel':'Уровень доступа','settings.workFolder':'Рабочая папка',
-      'settings.workFolderPh':'путь к рабочей папке','settings.pickFolder':'Выбрать папку на сервере',
-      'settings.advanced':'Расширенные','settings.trustedRoots':'Дополнительные доверенные папки',
-      'settings.trustedRootsNote':'Папки вне рабочей, к которым агенту тоже разрешён доступ (в режиме «Рабочая папка»). По одному пути на строку.',
-      'settings.trustedRootsPh':'например, /home/user/shared','settings.toolRules':'Правила доступа к инструментам',
-      'settings.toolRulesNote':'Тонкая настройка для опытных: какие инструменты всегда разрешать или запрещать. По одному правилу на строку.',
-      'settings.allow':'Разрешить','settings.deny':'Запретить','settings.rulePh':'По одному правилу на строку',
+      'settings.security':'Безопасность','settings.accessLevel':'Уровень доступа',
       'settings.saving':'Сохранение…','settings.saveErrEngine':'Не удалось сохранить — укажи корректный адрес движка',
       'settings.serverNoReturn':'Сервер не вернулся — проверь вручную','settings.saveErr':'Не удалось сохранить: {msg}',
       'settings.savedNextMsg':'Сохранено — применится со следующего сообщения',
-      'access.read':'Только чтение','access.workspace':'Рабочая папка','access.full':'Полный доступ',
-      'access.readNote':'Агент читает файлы и ищет по всему компьютеру, но ничего не меняет и не выполняет команды.',
-      'access.workspaceNote':'Агент читает, меняет файлы и выполняет команды — только в рабочей папке (и своём временном черновике). Остального не касается.',
-      'access.fullNote':'Агент читает, меняет и выполняет всё и везде на этой машине. Без ограничений.',
+      'access.off':'Инструменты выключены',
+      'access.ask':'Спрашивать перед вызовом',
+      'access.full':'Полный доступ',
+      'access.offNote':'Чат без вызовов и описаний инструментов.',
+      'access.askNote':'Перед каждым вызовом вы увидите инструмент и его параметры.',
+      'access.fullNote':'Подключённые инструменты выполняются с правами их хоста.',
+      'approval.title':'Разрешить вызов инструмента?',
+      'approval.once':'Разрешить один раз',
+      'approval.deny':'Отклонить',
       'home.sub':'Локальный агент с инструментами и веб-поиском. Опиши задачу — cloudling ответит и при необходимости сам сходит в инструменты.',
       'home.composerPh':'Спроси или дай задачу…','dialog.composerPh':'Ответить…',
       'composer.attach':'Прикрепить файл','composer.send':'Отправить','composer.stop':'Остановить',
@@ -174,7 +171,6 @@
       'token.disabledText':'На сервере не задан CLOUDLING_UI_TOKEN, а адрес доступен не только с localhost — диалоги и настройки отключены. Задай CLOUDLING_UI_TOKEN в файле настроек сервиса и перезапусти его.',
       'token.wrong':'Токен не подошёл. Нужно значение CLOUDLING_UI_TOKEN из настроек сервера.',
       'token.serverStatus':'Сервер ответил {status}.','token.serverUnreachable':'Сервер недоступен.',
-      'browse.title':'Папка на этом сервере','browse.pick':'Выбрать эту папку','browse.empty':'Вложенных папок нет.',
       'chat.thinking':'cloudling думает…','chat.stopped':'Остановлено',
       'reason.title':'Размышление','reason.live':'Размышление…',
       'tool.done':'выполнено','tool.failed':'ошибка','tool.noOutput':'(нет вывода)','tool.genericName':'Инструмент','tool.stopped':'остановлено',
@@ -934,6 +930,49 @@
     var args=(attrs.match(/\barguments="([^"]*)"/)||[])[1]||'';
     return buildToolEl(name, inner, args);
   }
+  var approvalDialog=document.getElementById('toolApproval');
+  var pendingApproval=null;
+  function closeApproval(id){
+    if(!pendingApproval || pendingApproval.id!==id) return;
+    pendingApproval=null;
+    approvalDialog.close();
+  }
+  function showApproval(request, signal){
+    if(signal.aborted) return;
+    if(pendingApproval) closeApproval(pendingApproval.id);
+    pendingApproval=request;
+    document.getElementById('approvalTool').textContent=request.tool;
+    var args=request.input;
+    try{ args=JSON.stringify(JSON.parse(args),null,2); }catch(e){}
+    document.getElementById('approvalInput').textContent=args;
+    document.getElementById('approvalError').textContent='';
+    approvalDialog.querySelectorAll('button').forEach(function(b){ b.disabled=false; });
+    document.getElementById('approvalEnd').hidden=!call;
+    approvalDialog.showModal();
+    signal.addEventListener('abort',function(){ closeApproval(request.id); },{once:true});
+    if(call && call.spk && call.spk.fillTimer){
+      clearTimeout(call.spk.fillTimer);
+      call.spk.fillTimer=null;
+    }
+  }
+  function answerApproval(answer){
+    var request=pendingApproval;
+    if(!request) return;
+    approvalDialog.querySelectorAll('[data-answer]').forEach(function(b){ b.disabled=true; });
+    uiFetch('/ui/answer',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id:request.id,answers:[answer]})})
+      .then(function(r){ if(!r.ok && r.status!==404) throw new Error('HTTP '+r.status); closeApproval(request.id); })
+      .catch(function(e){ if(request===pendingApproval){
+        document.getElementById('approvalError').textContent=e.message;
+        approvalDialog.querySelectorAll('[data-answer]').forEach(function(b){ b.disabled=false; });
+      } });
+  }
+  approvalDialog.querySelectorAll('[data-answer]').forEach(function(b){
+    b.addEventListener('click',function(){ answerApproval(b.dataset.answer); });
+  });
+  approvalDialog.addEventListener('cancel',function(e){ e.preventDefault(); answerApproval('deny'); });
+  document.getElementById('approvalEnd').addEventListener('click',endCall);
+
   /* Interactive AskUserQuestion widget. The server emits ONE closed `<details type="ask"
      id=… questions=…>` block per tool call — `questions` is a JSON array of {question,
      options}, so several related questions render as a single form with one submit (the
@@ -1355,6 +1394,8 @@
             if(payload==='' || payload==='[DONE]') return;
             try{ var chunk=JSON.parse(payload);
               if(chunk.error){ showError((chunk.error&&chunk.error.message)||chunk.error, chunk.error&&chunk.error.type); return; }
+              if(chunk.cloudling && chunk.cloudling.approval) showApproval(chunk.cloudling.approval,ac.signal);
+              if(chunk.cloudling && chunk.cloudling.approvalClosed) closeApproval(chunk.cloudling.approvalClosed);
               var ch0=chunk.choices && chunk.choices[0];
               var delta=ch0 && ch0.delta;
               if(delta && delta.content){ onContent(delta.content); }
@@ -1377,7 +1418,7 @@
       else { paintTurn(turn, acc, false); turn.insertAdjacentHTML('beforeend', errboxHTML()); }
       attachRetry(turn, btn);
       finishGen(btn); maybeScroll();
-    }).then(function(){ if(currentAbort===ac) currentAbort=null; });
+    }).then(function(){ if(currentAbort===ac){ if(pendingApproval) closeApproval(pendingApproval.id); currentAbort=null; } });
   }
 
   /* FLIP: morph the composer from its home (centered) rect down to the docked dialog rect.
@@ -2087,7 +2128,7 @@
     if(!msgs.length || msgs[msgs.length-1].role!=='user') msgs.push({role:'user', content:'.'});
     var body={model:'claw', stream:true, messages:msgs}; if(!callPrefs.reasoning) body.reasoning_effort='none';
     var ctrl=new AbortController(), dec=new TextDecoder();
-    return fetch('/v1/chat/completions', {method:'POST', headers:{'Content-Type':'application/json','X-Cloudling-UI':'1'}, body:JSON.stringify(body), signal:ctrl.signal})
+    return fetch('/v1/chat/completions', {method:'POST', headers:{'Content-Type':'application/json','X-Cloudling-Warmup':'1'}, body:JSON.stringify(body), signal:ctrl.signal})
       .then(function(r){
         if(!r.ok || !r.body) return;
         var rd=r.body.getReader();
@@ -2340,7 +2381,7 @@
       });
       return out.join('\n');
     },
-    accessSave:function(){ return ['accessPreset','accessFolder','cfgTrusted','cfgAllow','cfgDeny'].map(function(id){ return document.getElementById(id).value||''; }).join('\u0001'); }
+    accessSave:function(){ return document.getElementById('accessPreset').value; }
   };
   var savedSigs={}; /* button id → signature as last loaded or saved; absent until the first load */
   function refreshSaves(){
@@ -2516,43 +2557,16 @@
   /* ---------- access level: one preset → permission mode + filesystem scope + folder ---------- */
   function linesToArray(s){ return (s||'').split('\n').map(function(x){ return x.trim(); }).filter(function(x){ return x.length; }); }
 
-  /* Preset → underlying axes. "read" reads the whole machine but changes nothing; "workspace"
-     reads/writes/runs confined to the working folder; "full" is unrestricted. Sandbox namespace
-     isolation is always off here — confinement is the working folder, not the (server-inert) sandbox. */
-  var PRESET_PERM={ read:'read-only', workspace:'danger-full-access', full:'danger-full-access' };
-  var PRESET_FS={ read:'off', workspace:'allow-list', full:'off' };
-  var PRESET_NOTE={
-    read:t('access.readNote'),
-    workspace:t('access.workspaceNote'),
-    full:t('access.fullNote')
-  };
-  function presetFromState(perm, fs){
-    if(perm==='read-only') return 'read';
-    if(fs==='off') return 'full';
-    return 'workspace'; /* полный доступ + ограничение по папке (allow-list / workspace-only / иное) */
-  }
   function updateAccessNote(){
-    var p=document.getElementById('accessPreset').value;
-    document.getElementById('accessNote').textContent=PRESET_NOTE[p]||'';
-    /* the working folder only applies to «Рабочая папка» — hide it entirely otherwise */
-    var ff=document.getElementById('accessFolderFld'); if(ff) ff.style.display=(p==='workspace')?'':'none';
+    var mode=document.getElementById('accessPreset').value;
+    document.getElementById('accessNote').textContent=t('access.'+mode+'Note');
   }
   function loadConfig(){
-    return Promise.all([
-      uiFetch('/ui/settings').then(function(r){ return r.ok?r.json():{}; }).catch(function(){ return {}; }),
-      uiFetch('/ui/config').then(function(r){ return r.ok?r.json():{}; }).catch(function(){ return {}; })
-    ]).then(function(res){
-      var s=res[0]||{}, c=res[1]||{};
-      var perm=s['CLAW_PERMISSION_MODE']||'';
-      var fs=((c.sandbox||{}).filesystemMode)||'';
-      document.getElementById('accessPreset').value=presetFromState(perm, fs);
-      var af=document.getElementById('accessFolder');
-      af.value=c.workspaceFolder||'';
-      if(c.workspaceFolderDefault) af.placeholder=c.workspaceFolderDefault;
-      document.getElementById('cfgTrusted').value=(c.trustedRoots||[]).join('\n');
-      var perms=c.permissions||{};
-      document.getElementById('cfgAllow').value=(perms.allow||[]).join('\n');
-      document.getElementById('cfgDeny').value=(perms.deny||[]).join('\n');
+    return uiFetch('/ui/config').then(function(r){
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      return r.json();
+    }).then(function(c){
+      document.getElementById('accessPreset').value=c.toolAccess;
       var ms=c.mcpServers||{}, md=c.mcpServersDisabled||{};
       function toRow(map,on){ return Object.keys(map).map(function(n){ var e=map[n]||{};
         return { name:n, command:e.command||'', args:e.args||[], framing:e.framing||'newline', timeout:e.toolCallTimeoutMs, enabled:on, expanded:false }; }); }
@@ -2567,67 +2581,12 @@
   document.getElementById('accessSave').addEventListener('click', function(){
     var btn=this; btn.disabled=true; document.getElementById('accessMsg').hidden=true;
     var preset=document.getElementById('accessPreset').value;
-    var folder=(document.getElementById('accessFolder').value||'').trim();
-    /* 1) permission mode → env, applied live (no restart). Send the full «Основное» set so the
-          served-id isn't reset, then override the access mode. */
-    var sBody={}; settingsFields().forEach(function(el){ sBody[el.getAttribute('data-key')]=el.value||''; });
-    sBody['CLAW_PERMISSION_MODE']=PRESET_PERM[preset]||'read-only';
-    /* 2) filesystem scope + working folder + advanced → settings.json (no restart). */
-    var cBody={ sandbox:{ enabled:false, filesystemMode:(PRESET_FS[preset]||'off') }, workspaceFolder:folder,
-      trustedRoots:linesToArray(document.getElementById('cfgTrusted').value),
-      permissions:{ allow:linesToArray(document.getElementById('cfgAllow').value), deny:linesToArray(document.getElementById('cfgDeny').value) } };
-    uiFetch('/ui/settings/save-restart',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sBody)})
+    uiFetch('/ui/config/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({toolAccess:preset})})
       .then(function(r){ if(!r.ok){ return r.text().then(function(t){ throw new Error(t||('HTTP '+r.status)); }); } return r.json(); })
-      .then(function(){ return uiFetch('/ui/config/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cBody)}); })
-      .then(function(r){ if(!r.ok){ return r.text().then(function(t){ throw new Error(t||('HTTP '+r.status)); }); } return r.json(); })
-      .then(function(){ btn.disabled=false; settleSaves(['accessSave','saveRestart','voiceSave']); /* the env fields went along */ accessMsg(true,t('settings.savedNextMsg')); })
+      .then(function(){ btn.disabled=false; settleSaves(['accessSave']); accessMsg(true,t('settings.savedNextMsg')); })
       .catch(function(err){ btn.disabled=false; accessMsg(false,t('settings.saveErr',{msg:((err&&err.message)||'')})); });
   });
 
-  /* ---------- server-side folder picker (browses THIS server's filesystem) ---------- */
-  var browseCur='';
-  var browseSep='/';
-  /* Join a child folder onto the current path using the server's OS separator (so Windows
-     gets `D:\Claude`, not the verbatim `\\?\D:\/Claude` that broke navigation). Strips
-     trailing separators of either kind first. */
-  function browseJoin(base,name){ return base.replace(/[\/\\]+$/,'')+browseSep+name; }
-  function browseRender(data){
-    browseCur=data.path||'';
-    if(data.sep) browseSep=data.sep;
-    document.getElementById('browsePath').textContent=browseCur||'/';
-    var rootsBar=document.getElementById('browseRoots'); rootsBar.innerHTML='';
-    (data.roots||[]).forEach(function(r){
-      var rb=document.createElement('button'); rb.type='button';
-      rb.className='browse-root'+(browseCur===r?' on':''); rb.textContent=r;
-      rb.addEventListener('click', function(){ browseLoad(r); });
-      rootsBar.appendChild(rb);
-    });
-    var list=document.getElementById('browseList'); list.innerHTML='';
-    if(data.parent){
-      var up=document.createElement('div'); up.className='browse-row up'; up.textContent='↑  ..';
-      up.addEventListener('click', function(){ browseLoad(data.parent); });
-      list.appendChild(up);
-    }
-    (data.dirs||[]).forEach(function(name){
-      var row=document.createElement('div'); row.className='browse-row'; row.textContent='📁  '+name;
-      row.addEventListener('click', function(){ browseLoad(browseJoin(browseCur,name)); });
-      list.appendChild(row);
-    });
-    if(!(data.dirs||[]).length){ var e=document.createElement('div'); e.className='browse-empty'; e.textContent=t('browse.empty'); list.appendChild(e); }
-  }
-  function browseLoad(path){
-    uiFetch('/ui/browse'+(path?('?path='+encodeURIComponent(path)):''))
-      .then(function(r){ return r.ok?r.json():null; })
-      .then(function(d){ if(d) browseRender(d); }).catch(function(){});
-  }
-  (function(){
-    var openBtn=document.getElementById('accessBrowse'); if(!openBtn) return;
-    var scrim=document.getElementById('browseScrim');
-    openBtn.addEventListener('click', function(){ scrim.hidden=false; browseLoad((document.getElementById('accessFolder').value||'').trim()); });
-    document.getElementById('browseCancel').addEventListener('click', function(){ scrim.hidden=true; });
-    scrim.addEventListener('click', function(e){ if(e.target===scrim) scrim.hidden=true; });
-    document.getElementById('browsePick').addEventListener('click', function(){ document.getElementById('accessFolder').value=browseCur; scrim.hidden=true; refreshSaves(); });
-  })();
   loadConfig();
 
   /* ---------- reasoning display toggle (ui_kv show_reasoning, default ON) ---------- */

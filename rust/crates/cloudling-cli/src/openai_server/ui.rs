@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, Request, State};
+use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -375,7 +375,6 @@ const SETTINGS_KEYS: &[&str] = &[
     "OPENAI_API_KEY",
     "OPENAI_MODEL",
     "CLOUDLING_SERVED_MODEL_ID",
-    "CLAW_PERMISSION_MODE",
     "CLAWD_WEB_SEARCH_BASE_URL",
     // Voice output (`/ui/speak`): any OpenAI-compatible TTS backend; empty base URL = off.
     "CLOUDLING_TTS_BASE_URL",
@@ -506,7 +505,7 @@ pub(super) async fn ui_settings_save_restart(
     }
     // Apply live — no restart. Env-read settings (base URL, key, web-search URL) go into
     // the process environment, where the per-request engine resolution reads them; the
-    // model / served id / permission mode live in the server state and update in place.
+    // model and served id live in the server state and update in place.
     for key in SETTINGS_KEYS {
         if let Some(value) = updates.get(*key) {
             std::env::set_var(key, value);
@@ -522,40 +521,18 @@ pub(super) async fn ui_settings_save_restart(
 /// feature config (permission rules, trusted roots). Writing here therefore applies
 /// without a restart — sandbox is re-read on each bash call, and permission rules /
 /// trusted roots are re-read when the per-request runtime is built.
-fn config_settings_path() -> std::path::PathBuf {
+pub(super) fn config_settings_path() -> std::path::PathBuf {
     runtime::default_config_home().join("settings.json")
 }
 
-fn read_settings_object(path: &std::path::Path) -> serde_json::Map<String, Value> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-        .and_then(|value| value.as_object().cloned())
-        .unwrap_or_default()
-}
-
-/// Recursively merge `overlay` into `base`: nested objects are merged key-by-key while
-/// scalars and arrays replace. Lets the UI update a subset of keys (e.g. the sandbox
-/// toggles) without dropping sibling keys it does not manage (`allowedMounts`,
-/// `permissions.defaultMode`, or unrelated top-level config such as `mcpServers`).
-fn merge_json_value(base: &mut Value, overlay: &Value) {
-    match (base, overlay) {
-        (Value::Object(base_map), Value::Object(overlay_map)) => {
-            for (key, value) in overlay_map {
-                merge_json_value(base_map.entry(key.clone()).or_insert(Value::Null), value);
-            }
-        }
-        (base_slot, overlay_value) => {
-            *base_slot = overlay_value.clone();
-        }
+fn read_settings_object(path: &std::path::Path) -> std::io::Result<serde_json::Map<String, Value>> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(std::io::Error::other),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(error) => Err(error),
     }
 }
 
-/// Keys the security UI section owns inside `settings.json` (deep-merged on save).
-/// `workspaceFolder` is the single user-chosen working folder (a scalar path; deep
-/// merge replaces it, and an empty string clears it). It is distinct from the advanced
-/// `trustedRoots` list and is surfaced to the model as the folder "we work in".
-const UI_CONFIG_KEYS: &[&str] = &["sandbox", "trustedRoots", "permissions", "workspaceFolder"];
 /// Keys the UI owns wholesale: replaced, not merged, on save. `mcpServers` must be
 /// replaceable because a deep merge can never DELETE a server entry. `mcpServersDisabled`
 /// is a fork-side shelf: servers the user turned off keep their full config here but are
@@ -563,42 +540,13 @@ const UI_CONFIG_KEYS: &[&str] = &["sandbox", "trustedRoots", "permissions", "wor
 /// the model context (the upstream config loader ignores this unknown key).
 const UI_CONFIG_REPLACE_KEYS: &[&str] = &["mcpServers", "mcpServersDisabled"];
 
-pub(super) async fn ui_config_get() -> Response {
-    let existing = read_settings_object(&config_settings_path());
+pub(super) async fn ui_config_get(State(state): State<Arc<OpenAiServerState>>) -> Response {
+    let existing = match read_settings_object(&config_settings_path()) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    };
     let mut out = serde_json::Map::new();
-    out.insert(
-        "sandbox".to_string(),
-        existing.get("sandbox").cloned().unwrap_or(Value::Null),
-    );
-    out.insert(
-        "trustedRoots".to_string(),
-        existing
-            .get("trustedRoots")
-            .cloned()
-            .unwrap_or_else(|| Value::Array(Vec::new())),
-    );
-    out.insert(
-        "permissions".to_string(),
-        existing.get("permissions").cloned().unwrap_or(Value::Null),
-    );
-    // The user-chosen working folder (empty string when unset). `workspaceFolderDefault`
-    // is a non-binding per-OS suggestion (home dir) the UI can prefill; the effective
-    // folder stays empty until the user picks one.
-    out.insert(
-        "workspaceFolder".to_string(),
-        existing
-            .get("workspaceFolder")
-            .cloned()
-            .unwrap_or_else(|| Value::String(String::new())),
-    );
-    out.insert(
-        "workspaceFolderDefault".to_string(),
-        Value::String(
-            runtime::default_workspace_folder()
-                .map(|path| path.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-        ),
-    );
+    out.insert("toolAccess".into(), serde_json::json!(state.access_snapshot().0));
     out.insert(
         "mcpServers".to_string(),
         existing
@@ -618,15 +566,25 @@ pub(super) async fn ui_config_get() -> Response {
     Json(Value::Object(out)).into_response()
 }
 
-pub(super) async fn ui_config_save(Json(incoming): Json<Value>) -> Response {
+pub(super) async fn ui_config_save(State(state): State<Arc<OpenAiServerState>>, Json(incoming): Json<Value>) -> Response {
+    let mut access = state.access.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let next = match incoming.get("toolAccess").cloned().map(serde_json::from_value::<super::ToolAccess>).transpose() {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, "Invalid tool access mode").into_response(),
+    };
+    if state.tools_disabled_by_cli && next.is_some_and(|mode| mode != super::ToolAccess::Off) {
+        return (StatusCode::CONFLICT, "Tools are disabled by the explicit --permission-mode launch option.").into_response();
+    }
     let path = config_settings_path();
-    let mut root = Value::Object(read_settings_object(&path));
+    let mut root = match read_settings_object(&path) {
+        Ok(value) => Value::Object(value),
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    };
     if let Some(incoming_map) = incoming.as_object() {
         let root_map = root.as_object_mut().expect("root constructed as object");
-        for key in UI_CONFIG_KEYS {
-            if let Some(value) = incoming_map.get(*key) {
-                merge_json_value(root_map.entry((*key).to_string()).or_insert(Value::Null), value);
-            }
+        if let Some(mode) = next {
+            root_map.insert("toolAccess".into(), serde_json::json!(mode));
+            root_map.remove("workspaceFolder");
         }
         for key in UI_CONFIG_REPLACE_KEYS {
             if let Some(value) = incoming_map.get(*key) {
@@ -668,125 +626,10 @@ pub(super) async fn ui_config_save(Json(incoming): Json<Value>) -> Response {
         )
             .into_response();
     }
+    if let Some(mode) = next {
+        if mode != access.0 { *access = (mode, access.1.wrapping_add(1)); }
+    }
     Json(serde_json::json!({ "ok": true })).into_response()
-}
-
-/// The top-level drives/roots the folder picker can jump to. Cross-platform: Windows
-/// returns the existing drive letters (`C:\`, `D:\`, …); macOS returns `/` plus mounted
-/// volumes under `/Volumes`; Linux returns `/` plus the real disk mount points from
-/// `/proc/mounts` (e.g. `/DATA`), filtering out pseudo-filesystems. A future macOS port
-/// already gets its branch here.
-#[cfg(windows)]
-fn drive_roots() -> Vec<String> {
-    let mut roots = Vec::new();
-    for letter in b'A'..=b'Z' {
-        let path = format!("{}:\\", letter as char);
-        if std::path::Path::new(&path).exists() {
-            roots.push(path);
-        }
-    }
-    roots
-}
-
-#[cfg(target_os = "macos")]
-fn drive_roots() -> Vec<String> {
-    let mut roots = vec!["/".to_string()];
-    if let Ok(entries) = std::fs::read_dir("/Volumes") {
-        for entry in entries.flatten() {
-            if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-                roots.push(entry.path().to_string_lossy().into_owned());
-            }
-        }
-    }
-    roots
-}
-
-#[cfg(target_os = "linux")]
-fn drive_roots() -> Vec<String> {
-    // Real on-disk filesystems only — skip tmpfs/proc/sysfs/cgroup/overlay/etc. so the list
-    // shows actual disks (the root plus extra mounts like /DATA), not kernel pseudo-mounts.
-    const REAL_FS: &[&str] = &[
-        "ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "reiserfs", "jfs", "zfs", "vfat",
-        "exfat", "ntfs", "ntfs3", "fuseblk", "udf", "hfsplus",
-    ];
-    let mut roots = vec!["/".to_string()];
-    if let Ok(mounts) = std::fs::read_to_string("/proc/mounts") {
-        for line in mounts.lines() {
-            let mut fields = line.split_whitespace();
-            let _device = fields.next();
-            let mount_point = fields.next();
-            let fs_type = fields.next();
-            if let (Some(mount_point), Some(fs_type)) = (mount_point, fs_type) {
-                // /proc/mounts octal-escapes spaces (\040) and a few others; decode the common one.
-                let mount_point = mount_point.replace("\\040", " ");
-                if REAL_FS.contains(&fs_type) && mount_point != "/" && !roots.contains(&mount_point) {
-                    roots.push(mount_point);
-                }
-            }
-        }
-    }
-    roots
-}
-
-#[cfg(all(unix, not(target_os = "linux"), not(target_os = "macos")))]
-fn drive_roots() -> Vec<String> {
-    vec!["/".to_string()]
-}
-
-/// List directories under a path so the UI can pick a working folder *on this server*.
-/// A browser folder picker would target the user's own machine, not the agent host, so we
-/// expose the server's own filesystem here. Read-only — returns directory names only, never
-/// file contents. Gated by `CLOUDLING_UI_TOKEN` like every `/ui/*` endpoint. With no `path` it
-/// starts at the per-OS home; callers climb via the returned `parent`.
-pub(super) async fn ui_browse(Query(params): Query<std::collections::HashMap<String, String>>) -> Response {
-    use std::path::PathBuf;
-    let requested = params
-        .get("path")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let base: PathBuf = match requested {
-        Some(p) => PathBuf::from(p),
-        None => runtime::default_workspace_folder().unwrap_or_else(|| PathBuf::from("/")),
-    };
-    // Resolve symlinks/.. where possible so `parent` navigation is stable; fall back to the
-    // lexical path if canonicalization fails (e.g. a dangling entry).
-    // Canonicalize to stabilize `parent` navigation, then drop the Windows verbatim prefix
-    // (`\\?\…`) so the picker shows and re-navigates with ordinary native paths. Falls back to
-    // the lexical path if canonicalization fails (e.g. a dangling entry).
-    let dir = std::fs::canonicalize(&base)
-        .map(|resolved| runtime::strip_verbatim_prefix(&resolved))
-        .unwrap_or(base);
-    if !std::fs::metadata(&dir).map(|m| m.is_dir()).unwrap_or(false) {
-        return (
-            StatusCode::BAD_REQUEST,
-            format!("not a directory: {}", dir.display()),
-        )
-            .into_response();
-    }
-    let mut dirs: Vec<String> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        for entry in entries.flatten() {
-            // Directories only; skip entries we can't stat. Hidden dirs are kept — an operator
-            // may legitimately want `~/.config` and the like as a working folder.
-            if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-                if let Some(name) = entry.file_name().to_str() {
-                    dirs.push(name.to_string());
-                }
-            }
-        }
-    }
-    dirs.sort_by_key(|name| name.to_lowercase());
-    let parent = dir.parent().map(|p| p.to_string_lossy().into_owned());
-    Json(serde_json::json!({
-        "path": dir.to_string_lossy(),
-        "parent": parent,
-        "dirs": dirs,
-        "roots": drive_roots(),
-        // The OS path separator, so the browser joins child paths correctly regardless of
-        // which platform's filesystem it is browsing (`\` on Windows, `/` elsewhere).
-        "sep": std::path::MAIN_SEPARATOR.to_string(),
-    }))
-    .into_response()
 }
 
 /// Coerce a JSON value to a positive integer, accepting both numbers and numeric strings

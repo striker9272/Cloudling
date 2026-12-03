@@ -20,7 +20,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
-use super::{create_engine_session, OpenAiServerState};
+use super::{create_engine_session, OpenAiServerState, ToolAccess};
 
 #[derive(Debug, Deserialize)]
 pub(super) struct ChatCompletionRequest {
@@ -124,16 +124,20 @@ pub(super) async fn chat_completions(
     // interactive widget; other clients (OWUI, raw API) omit it and keep the stdin/
     // "unavailable" fallback. Header lookups are case-insensitive.
     let interactive_ui = headers.contains_key("x-cloudling-ui");
-    if request.stream {
-        return stream_chat_completions(state, request, interactive_ui);
-    }
-
-    let conversation = match stateless_conversation_from_messages(&request.messages) {
+    let warmup = headers.contains_key("x-cloudling-warmup");
+    let snapshot = state.access_snapshot();
+    let mut conversation = match stateless_conversation_from_messages(&request.messages) {
         Ok(conversation) => conversation,
         Err(message) => {
             return error_response(StatusCode::BAD_REQUEST, &message, "invalid_request")
         }
     };
+    conversation.system_additions.insert(0, state.tool_access_help().to_owned());
+    if request.stream {
+        return stream_chat_completions(
+            state, request, interactive_ui, warmup, snapshot, conversation,
+        );
+    }
 
     let state_for_task = state.clone();
     let reasoning_effort = request.reasoning_effort.clone();
@@ -145,11 +149,21 @@ pub(super) async fn chat_completions(
                 history,
                 system_additions,
             } = conversation;
+            let state_for_gate = state_for_task.clone();
+            let policy = state_for_task.clone();
+            let access = move || policy.request_tool_access(snapshot, warmup);
+            let _gate = runtime::tool_access::install(Some(runtime::tool_access::ToolGate::new(access, move |_, _| {
+                if !warmup && snapshot.0 == ToolAccess::Full && state_for_gate.access_snapshot() == snapshot {
+                    Ok(())
+                } else {
+                    Err("Tool call unavailable: tools are off or interactive approval is required.".into())
+                }
+            })));
             let mut session = create_engine_session(
                 state_for_task.backend_model(),
-                true,
+                !warmup && snapshot.0 != ToolAccess::Off,
                 state_for_task.allowed_tools.clone(),
-                state_for_task.permission_mode(),
+                runtime::PermissionMode::DangerFullAccess,
                 (history, system_additions),
             )
             .map_err(|error| error.to_string())?;
@@ -253,21 +267,17 @@ fn stream_chat_completions(
     state: Arc<OpenAiServerState>,
     request: ChatCompletionRequest,
     interactive_ui: bool,
+    warmup: bool,
+    snapshot: (ToolAccess, u64),
+    conversation: StatelessConversation,
 ) -> Response {
-    let conversation = match stateless_conversation_from_messages(&request.messages) {
-        Ok(conversation) => conversation,
-        Err(message) => {
-            return error_response(StatusCode::BAD_REQUEST, &message, "invalid_request")
-        }
-    };
-
     let reasoning_effort = request.reasoning_effort.clone();
     let response_model = request
         .model
         .unwrap_or_else(|| state.served_model_id());
     let backend_model = state.backend_model();
     let allowed_tools = state.allowed_tools.clone();
-    let permission_mode = state.permission_mode();
+
     // Whether to forward the model's reasoning to the client as a collapsible block.
     // Stored as a UI preference (`ui_kv.show_reasoning`); defaults ON. Non-UI deployments
     // (no dialog store) also default ON. Read per request so the toggle applies live.
@@ -308,9 +318,9 @@ fn stream_chat_completions(
             } = conversation;
             let mut session = match create_engine_session(
                 backend_model,
-                true,
+                !warmup && snapshot.0 != ToolAccess::Off,
                 allowed_tools,
-                permission_mode,
+                runtime::PermissionMode::DangerFullAccess,
                 (history, system_additions),
             ) {
                 Ok(session) => session,
@@ -329,6 +339,23 @@ fn stream_chat_completions(
             session.set_reasoning_effort(reasoning_effort);
 
             let abort_signal = session.abort_signal();
+            let approval_state = state.clone();
+            let approval_sender = sender.clone();
+            let approval_abort = abort_signal.clone();
+            let policy = state.clone();
+            let access = move || policy.request_tool_access(snapshot, warmup);
+            let _gate = runtime::tool_access::install(Some(runtime::tool_access::ToolGate::new(access, move |name, input| {
+                let active = || !approval_sender.is_closed() && !approval_abort.is_aborted()
+                    && approval_state.access_snapshot() == snapshot;
+                if !active() || warmup || snapshot.0 == ToolAccess::Off {
+                    return Err("Tool access is disabled or this request has ended.".into());
+                }
+                if snapshot.0 == ToolAccess::Full { return Ok(()); }
+                if !interactive_ui {
+                    return Err("Approval requires the Cloudling interactive UI.".into());
+                }
+                request_tool_approval(&approval_state, &approval_sender, name, input, active)
+            })));
             let last_ctx_sink = last_ctx.clone();
             let last_stop_reason_sink = last_stop_reason.clone();
             let reasoning_ctx = ReasoningCtx {
@@ -638,6 +665,38 @@ fn ask_via_ui(
             }
         }
     }
+}
+
+/// Approval is a protocol event, separate from model-generated chat content.
+fn request_tool_approval(
+    state: &OpenAiServerState,
+    sender: &mpsc::UnboundedSender<Result<Event, Infallible>>,
+    name: &str,
+    input: &str,
+    active: impl Fn() -> bool,
+) -> Result<(), String> {
+    let mut nonce = [0u8; 16];
+    getrandom::getrandom(&mut nonce).map_err(|e| e.to_string())?;
+    let id: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
+    let rx = state.register_pending_question(id.clone());
+    let event = serde_json::json!({"cloudling":{"approval":{"id":id,"tool":name,"input":input}}});
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let mut approved = false;
+    if sender.send(sse_json_event(&event)).is_ok() {
+        while active() && std::time::Instant::now() < deadline {
+            match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+                Ok(answer) => {
+                    approved = answer == ["allow"] && active() && std::time::Instant::now() < deadline;
+                    break;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+    state.clear_pending_question(&id);
+    let _ = sender.send(sse_json_event(&serde_json::json!({"cloudling":{"approvalClosed":id}})));
+    if approved { Ok(()) } else { Err("This tool call was declined, cancelled or expired.".into()) }
 }
 
 /// Build the SSE content chunk the built-in UI renders as an interactive question widget:

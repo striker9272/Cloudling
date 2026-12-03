@@ -360,6 +360,10 @@ where
             return Ok(());
         }
 
+        if crate::tool_access::current().is_some() {
+            return Ok(()); // A server-side maintenance probe must never request user approval.
+        }
+
         // Verify tool executor is responsive with a non-destructive probe
         // Using glob_search with a pattern that won't match anything
         let probe_input = r#"{"pattern": "*.health-check-probe-"}"#;
@@ -510,7 +514,12 @@ where
                 if self.hook_abort_signal.is_aborted() {
                     break;
                 }
-                let pre_hook_result = self.run_pre_tool_use_hook(&tool_name, &input);
+                let access = crate::tool_access::authorize(&tool_name, &input);
+                let pre_hook_result = if access.is_ok() {
+                    self.run_pre_tool_use_hook(&tool_name, &input)
+                } else {
+                    HookRunResult::allow(Vec::new())
+                };
                 let effective_input = pre_hook_result
                     .updated_input()
                     .map_or_else(|| input.clone(), ToOwned::to_owned);
@@ -519,7 +528,13 @@ where
                     pre_hook_result.permission_reason().map(ToOwned::to_owned),
                 );
 
-                let permission_outcome = if pre_hook_result.is_cancelled() {
+                let access = access.and_then(|()| {
+                    if effective_input == input { Ok(()) }
+                    else { crate::tool_access::authorize(&tool_name, &effective_input) }
+                });
+                let permission_outcome = if let Err(reason) = access {
+                    PermissionOutcome::Deny { reason }
+                } else if pre_hook_result.is_cancelled() {
                     PermissionOutcome::Deny {
                         reason: format_hook_message(
                             &pre_hook_result,

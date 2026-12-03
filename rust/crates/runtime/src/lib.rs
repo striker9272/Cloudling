@@ -52,6 +52,7 @@ pub mod team_cron_registry;
 mod trust_resolver;
 mod usage;
 pub mod worker_boot;
+pub mod tool_access;
 pub mod workspace_root;
 
 pub use approval_tokens::{
@@ -69,7 +70,7 @@ pub use compact::{
     get_compact_continuation_message, should_compact, CompactionConfig, CompactionResult,
 };
 pub use config::{
-    default_config_home, default_workspace_folder, suppress_config_warnings_for_json_mode,
+    default_config_home, suppress_config_warnings_for_json_mode,
     ConfigEntry, ConfigError,
     ConfigLoader, ConfigSource,
     McpConfigCollection, McpManagedProxyServerConfig, McpOAuthConfig, McpRemoteServerConfig,
@@ -148,7 +149,7 @@ pub use policy_engine::{
     PolicyEvaluation, PolicyRule, ReconcileReason, ReviewStatus,
 };
 pub use prompt::{
-    load_system_prompt, prepend_bullets, ContextFile, ModelFamilyIdentity, ProjectContext,
+    load_system_prompt, prepend_bullets, server_prompt, ContextFile, ModelFamilyIdentity, ProjectContext,
     PromptBuildError, SystemPromptBuilder, FRONTIER_MODEL_NAME, SYSTEM_PROMPT_DYNAMIC_BOUNDARY,
 };
 pub use recovery_recipes::{

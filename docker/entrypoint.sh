@@ -15,12 +15,10 @@ for v in OPENAI_BASE_URL OPENAI_MODEL OPENAI_API_KEY CLAWD_WEB_SEARCH_BASE_URL C
 done
 
 BIND="${CLOUDLING_OPENAI_BIND:-0.0.0.0:4097}"
-PERMISSION_MODE="${CLAW_PERMISSION_MODE:-read-only}"
 WORKDIR="${CLOUDLING_WORKING_DIRECTORY:-/workspace}"
 
 mkdir -p "$WORKDIR" "${CLOUDLING_UI_DATA_DIR:-/data/ui}"
 cd "$WORKDIR"
 
 exec cloudling \
-    --permission-mode "$PERMISSION_MODE" \
     openai-serve --bind "$BIND" --ui

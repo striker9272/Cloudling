@@ -4508,11 +4508,13 @@ fn run_agent_job_blocking(
     // workspace-only default even when the parent run allows more (`off` /
     // `allow-list` from the Security panel).
     let parent_fs_policy = runtime::current_filesystem_policy();
+    let tool_gate = runtime::tool_access::current();
     let outcome_for_thread = std::sync::Arc::clone(outcome);
     let thread_name = format!("cloudling-agent-{}", job.manifest.agent_id);
     let handle = std::thread::Builder::new()
         .name(thread_name)
         .spawn(move || {
+            let _access = runtime::tool_access::install(tool_gate);
             let _guard = runtime::scoped_workspace_root(parent_root);
             let _fs_policy_guard = runtime::scoped_filesystem_policy(Some(parent_fs_policy));
             let result =
@@ -4582,15 +4584,20 @@ fn build_agent_runtime(
 }
 
 fn build_agent_system_prompt(subagent_type: &str, model: &str) -> Result<Vec<String>, String> {
-    let cwd = runtime::current_workspace_root().map_err(|error| error.to_string())?;
-    let mut prompt = load_system_prompt(
-        cwd,
-        current_utc_date(),
-        std::env::consts::OS,
-        "unknown",
-        model_family_identity_for(model),
-    )
-    .map_err(|error| error.to_string())?;
+    let mut prompt = if runtime::tool_access::current().is_some() {
+        runtime::server_prompt(&current_utc_date(), true)
+            .map_err(|error| error.to_string())?
+    } else {
+        let cwd = runtime::current_workspace_root().map_err(|error| error.to_string())?;
+        load_system_prompt(
+            cwd,
+            current_utc_date(),
+            std::env::consts::OS,
+            "unknown",
+            model_family_identity_for(model),
+        )
+        .map_err(|error| error.to_string())?
+    };
     prompt.push(format!(
         "You are a background sub-agent of type `{subagent_type}`. Work only on the delegated task, use only the tools available to you, do not ask the user questions, and finish with a concise result."
     ));
@@ -5544,9 +5551,11 @@ fn load_provider_fallback_config() -> ProviderFallbackConfig {
 }
 
 impl ApiClient for ProviderRuntimeClient {
-    fn stream(&mut self, request: ApiRequest) -> Result<Vec<AssistantEvent>, RuntimeError> {
+    fn stream(&mut self, mut request: ApiRequest) -> Result<Vec<AssistantEvent>, RuntimeError> {
+        let advertise = runtime::tool_access::prepare_request(&mut request.system_prompt);
         let tools = tool_specs_for_allowed_tools(Some(&self.allowed_tools))
             .into_iter()
+            .filter(|_| advertise)
             .map(|spec| ToolDefinition {
                 name: spec.name.to_string(),
                 description: Some(spec.description.to_string()),
@@ -5556,7 +5565,7 @@ impl ApiClient for ProviderRuntimeClient {
         let messages = convert_messages(&request.messages);
         let system =
             (!request.system_prompt.is_empty()).then(|| request.system_prompt.join("\n\n"));
-        let tool_choice = (!self.allowed_tools.is_empty()).then_some(ToolChoice::Auto);
+        let tool_choice = (!tools.is_empty()).then_some(ToolChoice::Auto);
 
         let runtime = &self.runtime;
         let chain = &self.chain;

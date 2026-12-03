@@ -205,7 +205,11 @@ const TOP_LEVEL_FIELDS: &[FieldSpec] = &[
         expected: FieldType::StringArray,
     },
     FieldSpec {
-        name: "workspaceFolder",
+        name: "toolAccess",
+        expected: FieldType::String,
+    },
+    FieldSpec {
+        name: "workspaceFolder", // Accepted when reading settings from older releases.
         expected: FieldType::String,
     },
     FieldSpec {

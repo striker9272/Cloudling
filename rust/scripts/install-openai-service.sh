@@ -35,12 +35,12 @@ TMPDIR_VALUE=""
 # > built-in default); start empty so we can tell "flag passed" from "use existing".
 DEFAULT_BIND="127.0.0.1:4097"
 DEFAULT_SERVED_MODEL_ID="cloudling"
-DEFAULT_PERMISSION_MODE="read-only"
 BIND=""
 OPENAI_BASE_URL=""
 BACKEND_MODEL=""
 SERVED_MODEL_ID=""
 PERMISSION_MODE=""
+TOOL_ACCESS=""
 WEBSEARCH_URL=""
 API_KEY=""
 ENABLE_SERVICE=0
@@ -90,7 +90,8 @@ Common options:
   --sandbox-dir PATH          sandbox directory. Default: /var/lib/cloudling/sandbox
   --tmpdir PATH               TMPDIR. Default: SANDBOX_DIR/tmp.
   --bind ADDR                 bind address. Default: 127.0.0.1:4097.
-  --permission-mode MODE      read-only|workspace-write|danger-full-access, etc. Default: read-only.
+  --tool-access MODE           Server tool access: off, ask (new installs), or full.
+  --permission-mode MODE      Legacy permission mode for migration.
   --websearch-url URL         optional CLAWD_WEB_SEARCH_BASE_URL.
   --api-key VALUE             optional OPENAI_API_KEY. If omitted, an existing env value is kept.
   --enable                    enable the systemd service.
@@ -144,6 +145,8 @@ while [ "$#" -gt 0 ]; do
     --backend-model=*) BACKEND_MODEL="${1#*=}"; shift ;;
     --served-model-id) SERVED_MODEL_ID="${2:-}"; shift 2 ;;
     --served-model-id=*) SERVED_MODEL_ID="${1#*=}"; shift ;;
+    --tool-access) TOOL_ACCESS="${2:-}"; shift 2 ;;
+    --tool-access=*) TOOL_ACCESS="${1#*=}"; shift ;;
     --permission-mode) PERMISSION_MODE="${2:-}"; shift 2 ;;
     --permission-mode=*) PERMISSION_MODE="${1#*=}"; shift ;;
     --websearch-url) WEBSEARCH_URL="${2:-}"; shift 2 ;;
@@ -349,7 +352,7 @@ run_wizard() {
     echo "  mode:            built-in web UI (engine configured in the browser)"
     echo "  served model id: $SERVED_MODEL_ID"
     echo "  bind:            $BIND"
-    echo "  permission mode: $PERMISSION_MODE (default; change later in the UI)"
+    echo "  tool access:     set in the UI"
     echo "  service:         $SERVICE_NAME (user=$USER_NAME)"
     echo "  paths:           bin=$RUNTIME_BIN, env=$ENV_FILE, ui-data=$UI_DATA_DIR"
     echo
@@ -376,7 +379,7 @@ run_wizard() {
 
   SERVED_MODEL_ID="$(ask 'Served model id (shown to Open WebUI)' "$SERVED_MODEL_ID")"
   BIND="$(ask 'Bind address' "$BIND")"
-  PERMISSION_MODE="$(ask 'Permission mode (read-only | workspace-write | danger-full-access)' "$PERMISSION_MODE")"
+  TOOL_ACCESS="$(ask 'Tool access (off | ask | full)' "${TOOL_ACCESS:-ask}")"
   WEBSEARCH_URL="$(ask 'Web search backend URL (optional; JSON/SearXNG, e.g. http://127.0.0.1:8888/search?format=json)' "$WEBSEARCH_URL")"
 
   local start_reply
@@ -392,7 +395,7 @@ run_wizard() {
   echo "  api key:         $( [ -n "$API_KEY" ] && echo '(set)' || echo '(none)')"
   echo "  served model id: $SERVED_MODEL_ID"
   echo "  bind:            $BIND"
-  echo "  permission mode: $PERMISSION_MODE"
+  echo "  tool access:     ${TOOL_ACCESS:-use saved settings}"
   [ -n "$WEBSEARCH_URL" ] && echo "  web search:      $WEBSEARCH_URL"
   [ -n "$RUNTIME_BIN_SRC" ] && echo "  install binary:  $RUNTIME_BIN_SRC -> $RUNTIME_BIN"
   echo "  service:         $SERVICE_NAME (user=$USER_NAME)"
@@ -410,7 +413,7 @@ run_wizard() {
 [ -n "$SERVED_MODEL_ID" ] || SERVED_MODEL_ID="$(existing_var CLOUDLING_SERVED_MODEL_ID)"
 [ -n "$SERVED_MODEL_ID" ] || SERVED_MODEL_ID="$DEFAULT_SERVED_MODEL_ID"
 [ -n "$PERMISSION_MODE" ] || PERMISSION_MODE="$(existing_var CLAW_PERMISSION_MODE)"
-[ -n "$PERMISSION_MODE" ] || PERMISSION_MODE="$DEFAULT_PERMISSION_MODE"
+[ -n "$TOOL_ACCESS" ] || TOOL_ACCESS="$(existing_var CLOUDLING_TOOL_ACCESS)"
 
 if [ "$UI_MODE" != "1" ] && [ -z "$OPENAI_BASE_URL" ] && [ -t 0 ]; then
   run_wizard
@@ -486,7 +489,8 @@ trap cleanup EXIT
   fi
   printf 'CLOUDLING_SERVED_MODEL_ID=%s\n' "$SERVED_MODEL_ID"
   printf 'CLOUDLING_OPENAI_BIND=%s\n' "$BIND"
-  printf 'CLAW_PERMISSION_MODE=%s\n' "$PERMISSION_MODE"
+  if [ -n "$PERMISSION_MODE" ]; then printf 'CLAW_PERMISSION_MODE=%s\n' "$PERMISSION_MODE"; fi
+  if [ -n "$TOOL_ACCESS" ]; then printf 'CLOUDLING_TOOL_ACCESS=%s\n' "$TOOL_ACCESS"; fi
   printf 'CLOUDLING_WORKING_DIRECTORY=%s\n' "$WORKDIR"
   printf 'CLOUDLING_SANDBOX_DIR=%s\n' "$SANDBOX_DIR"
   printf 'TMPDIR=%s\n' "$TMPDIR_VALUE"
@@ -508,7 +512,6 @@ cat > "$TMP_WRAPPER" <<EOF
 set -euo pipefail
 
 BIND="\${CLOUDLING_OPENAI_BIND:-127.0.0.1:4097}"
-PERMISSION_MODE="\${CLAW_PERMISSION_MODE:-read-only}"
 WORKDIR="\${CLOUDLING_WORKING_DIRECTORY:-$WORKDIR}"
 
 if [ "\${CLOUDLING_OPENAI_UI:-0}" = "1" ]; then
@@ -519,7 +522,6 @@ if [ "\${CLOUDLING_OPENAI_UI:-0}" = "1" ]; then
   fi
   cd "\$WORKDIR"
   exec "$RUNTIME_BIN" \\
-    --permission-mode "\$PERMISSION_MODE" \\
     openai-serve --bind "\$BIND" --ui
 fi
 
@@ -541,7 +543,6 @@ fi
 cd "\$WORKDIR"
 
 exec "$RUNTIME_BIN" \\
-  --permission-mode "\$PERMISSION_MODE" \\
   openai-serve --bind "\$BIND"
 EOF
 
@@ -586,7 +587,7 @@ echo "  bind:         $BIND"
 echo "  base-url:     $OPENAI_BASE_URL"
 echo "  backend:      $BACKEND_MODEL"
 echo "  served-id:    $SERVED_MODEL_ID"
-echo "  permission:   $PERMISSION_MODE"
+echo "  tool access:  ${TOOL_ACCESS:-use saved settings}"
 echo "  websearch:    ${WEBSEARCH_URL:-<none>}"
 echo "  mode:         $([ "$UI_MODE" = "1" ] && echo 'built-in web UI' || echo 'classic API')"
 if [ "$UI_MODE" = "1" ]; then

@@ -9607,16 +9607,6 @@ fn build_system_prompt(
          requests."
             .to_string(),
     );
-    // If the user picked a working folder (the "Доступ агента" → Рабочая папка setting), tell the
-    // model to operate there by default. The path is read from settings.json; absent → no section.
-    if let Some(folder) = configured_workspace_folder() {
-        prompt.push(format!(
-            "The user has set a working folder: {folder}\nThis is the folder you work in by \
-             default — read, create, and edit files there and run commands against it, unless the \
-             user points you somewhere else. You also have a private temporary scratch directory \
-             for throwaway work."
-        ));
-    }
     // In read-only mode the filesystem is NOT confined to the workspace — reads and searches
     // are allowed machine-wide. The model otherwise assumes it can only look inside the
     // workspace (its usual `bash` search is blocked here), so spell out that it should reach
@@ -9637,17 +9627,6 @@ fn build_system_prompt(
         );
     }
     Ok(prompt)
-}
-
-/// The user-chosen working folder from `settings.json` (the "Доступ агента" → Рабочая папка
-/// setting), if set. Read fresh so a change applies on the next request without a restart;
-/// returns `None` when unset or the config can't be loaded.
-fn configured_workspace_folder() -> Option<String> {
-    let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    ConfigLoader::default_for(cwd)
-        .load()
-        .ok()
-        .and_then(|config| config.workspace_folder().map(str::to_string))
 }
 
 struct PluginsCommandPayload {
@@ -9709,17 +9688,26 @@ fn plugins_command_payload_from_result(
     }
 }
 
-fn build_runtime_plugin_state() -> Result<RuntimePluginState, Box<dyn std::error::Error>> {
+fn build_runtime_plugin_state(enable_tools: bool) -> Result<RuntimePluginState, Box<dyn std::error::Error>> {
     let cwd = env::current_dir()?;
     let loader = ConfigLoader::default_for(&cwd);
     let runtime_config = loader.load()?;
-    build_runtime_plugin_state_with_loader(&cwd, &loader, &runtime_config)
+    load_plugin_state(&cwd, &loader, &runtime_config, enable_tools)
 }
 
 fn build_runtime_plugin_state_with_loader(
     cwd: &Path,
     loader: &ConfigLoader,
     runtime_config: &runtime::RuntimeConfig,
+) -> Result<RuntimePluginState, Box<dyn std::error::Error>> {
+    load_plugin_state(cwd, loader, runtime_config, true)
+}
+
+fn load_plugin_state(
+    cwd: &Path,
+    loader: &ConfigLoader,
+    runtime_config: &runtime::RuntimeConfig,
+    enable_tools: bool,
 ) -> Result<RuntimePluginState, Box<dyn std::error::Error>> {
     let plugin_manager = build_plugin_manager(cwd, loader, runtime_config);
     let plugin_registry = plugin_manager.plugin_registry()?;
@@ -9729,7 +9717,7 @@ fn build_runtime_plugin_state_with_loader(
         .feature_config()
         .clone()
         .with_hooks(runtime_config.hooks().merged(&plugin_hook_config));
-    let (mcp_state, runtime_tools) = build_runtime_mcp_state(runtime_config)?;
+    let (mcp_state, runtime_tools) = if enable_tools { build_runtime_mcp_state(runtime_config)? } else { (None, Vec::new()) };
     let tool_registry = GlobalToolRegistry::with_plugin_tools(plugin_registry.aggregated_tools()?)?
         .with_runtime_tools(runtime_tools)?;
     Ok(RuntimePluginState {
@@ -10125,7 +10113,7 @@ fn build_runtime(
     permission_mode: PermissionMode,
     progress_reporter: Option<InternalPromptProgressReporter>,
 ) -> Result<BuiltRuntime, Box<dyn std::error::Error>> {
-    let runtime_plugin_state = build_runtime_plugin_state()?;
+    let runtime_plugin_state = build_runtime_plugin_state(enable_tools)?;
     build_runtime_with_plugin_state(
         session,
         session_id,
@@ -10179,7 +10167,7 @@ fn build_runtime_with_plugin_state(
             progress_reporter,
         )?,
         CliToolExecutor::new(
-            allowed_tools.clone(),
+            if enable_tools { allowed_tools.clone() } else { Some(AllowedToolSet::new()) },
             emit_output,
             tool_registry.clone(),
             mcp_state.clone(),
@@ -10408,22 +10396,22 @@ impl AnthropicRuntimeClient {
     #[allow(clippy::too_many_lines)]
     fn stream_with_optional_event_sink(
         &mut self,
-        request: ApiRequest,
+        mut request: ApiRequest,
         mut event_sink: Option<&mut dyn FnMut(&AssistantEvent)>,
     ) -> Result<Vec<AssistantEvent>, RuntimeError> {
         if let Some(progress_reporter) = &self.progress_reporter {
             progress_reporter.mark_model_phase();
         }
         let is_post_tool = request_ends_with_tool_result(&request);
+        let enable_tools =
+            self.enable_tools && runtime::tool_access::prepare_request(&mut request.system_prompt);
         let message_request = MessageRequest {
             model: self.model.clone(),
             max_tokens: max_tokens_for_model(&self.model),
             messages: convert_messages(&request.messages),
             system: (!request.system_prompt.is_empty()).then(|| request.system_prompt.join("\n\n")),
-            tools: self
-                .enable_tools
-                .then(|| filter_tool_specs(&self.tool_registry, self.allowed_tools.as_ref())),
-            tool_choice: self.enable_tools.then_some(ToolChoice::Auto),
+            tools: enable_tools.then(|| filter_tool_specs(&self.tool_registry, self.allowed_tools.as_ref())),
+            tool_choice: enable_tools.then_some(ToolChoice::Auto),
             stream: true,
             reasoning_effort: self.reasoning_effort.clone(),
             ..Default::default()

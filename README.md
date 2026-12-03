@@ -146,7 +146,7 @@ bash scripts/install-openai-service.sh
 | **Backend model** (`--backend-model`) | Имя модели у бэкенда: `ollama list`, имя загруженной модели в vLLM/llama.cpp, или id облачной модели (напр. `gpt-4o-mini`). |
 | **API key** (`--api-key`) | Ключ к бэкенду. Локальным (Ollama/llama.cpp) обычно не нужен — оставь пустым; облаку/удалённому — ключ провайдера. |
 | **Served model id** (`--served-model-id`) | Имя, которое **придумываешь сам** — оно появится в списке моделей Open WebUI (напр. `cloudling`). |
-| **Permission mode** (`--permission-mode`) | Что агенту можно: `read-only` (по умолч.) — только чтение; `workspace-write` — правка/запуск в рабочей папке; `danger-full-access` — полный доступ ко всей ФС (опасно для сервиса, открытого в чат). |
+| **Инструменты** (`--tool-access`) | `off` — выключены, `ask` — спросить перед вызовом, `full` — полный доступ. |
 | **Web search URL** (`--websearch-url`) | Необязательно. Адрес JSON-бэкенда поиска (SearXNG): `http://<host>:8888/search?format=json`. Пусто → встроенный фолбэк на DuckDuckGo (менее надёжный). |
 
 **Или одной командой, без вопросов:**
@@ -160,7 +160,7 @@ scripts/install-openai-service.sh \
   --enable --restart
 ```
 
-Всё остальное подставляется по умолчанию и переопределяется флагами: сервис `cloudling.service`, пути `/opt/cloudling` (бинарник), `/etc/cloudling/openai.env` (настройки), `/var/lib/cloudling` (рабочие каталоги и UI-данные), bind `127.0.0.1:4097`, permission mode `read-only`.
+Всё остальное подставляется по умолчанию и переопределяется флагами: сервис `cloudling.service`, пути `/opt/cloudling` (бинарник), `/etc/cloudling/openai.env` (настройки), `/var/lib/cloudling` (рабочие каталоги и UI-данные), bind `127.0.0.1:4097`, `--tool-access ask`.
 
 > **Повторный запуск безопасен.** Мастер можно перезапускать на уже настроенном сервисе: текущие значения из env-файла (движок, bind, served-id, permission mode, ключ, UI-токен) сохраняются — переопределяй флагом только то, что меняешь.
 
@@ -168,7 +168,7 @@ scripts/install-openai-service.sh \
 
 Добавь OpenAI-соединение на `http://<host>:4097/v1` — обязательно со схемой `http://` и хвостом `/v1` (host — адрес из bind; ключ можно оставить пустым). Затем выбери модель `cloudling` (или свой `served-model-id`).
 
-Permission mode позже меняется в `CLAW_PERMISSION_MODE` (`/etc/cloudling/openai.env`) + рестарт сервиса.
+Режим инструментов меняется в разделе «Безопасность» встроенного интерфейса и применяется сразу.
 
 ### Веб-поиск (необязательно, но рекомендуется)
 
@@ -359,7 +359,7 @@ bash scripts/install-openai-service.sh
 | **Backend model** (`--backend-model`) | The model id your backend knows it by: `ollama list`, the model you loaded in vLLM/llama.cpp, or a cloud model id (e.g. `gpt-4o-mini`). |
 | **API key** (`--api-key`) | Your backend's key. Local backends (Ollama/llama.cpp) usually need none — leave blank; cloud/remote needs the provider's key. |
 | **Served model id** (`--served-model-id`) | A name **you choose** — it shows up in Open WebUI's model list (e.g. `cloudling`). |
-| **Permission mode** (`--permission-mode`) | What the agent may do: `read-only` (default) — read only; `workspace-write` — edit/run inside the work dir; `danger-full-access` — full filesystem access (risky for a chat-exposed service). |
+| **Tools** (`--tool-access`) | `off` disables tools, `ask` requests confirmation for each call, and `full` runs tools with host privileges. |
 | **Web search URL** (`--websearch-url`) | Optional. A JSON search backend (SearXNG) URL: `http://<host>:8888/search?format=json`. Empty → a built-in DuckDuckGo fallback (less reliable). |
 
 **Or one non-interactive command:**
@@ -373,7 +373,7 @@ scripts/install-openai-service.sh \
   --enable --restart
 ```
 
-Everything else is defaulted and overridable via flags: service `cloudling.service`, paths `/opt/cloudling` (binary), `/etc/cloudling/openai.env` (settings), `/var/lib/cloudling` (work dirs and UI data), bind `127.0.0.1:4097`, permission mode `read-only`.
+Everything else is defaulted and overridable via flags: service `cloudling.service`, paths `/opt/cloudling` (binary), `/etc/cloudling/openai.env` (settings), `/var/lib/cloudling` (work dirs and UI data), bind `127.0.0.1:4097`, `--tool-access ask`.
 
 > **Re-running is safe.** You can re-run the wizard on an already-configured service: the current env-file values (engine, bind, served-id, permission mode, key, UI token) are preserved — pass a flag only for what you change.
 
@@ -381,7 +381,7 @@ Everything else is defaulted and overridable via flags: service `cloudling.servi
 
 Add an OpenAI connection pointing at `http://<host>:4097/v1` — include the `http://` scheme and the `/v1` suffix (host is your bind address; the key can be left blank). Then pick the `cloudling` model (or your `served-model-id`).
 
-Permission mode can later be changed in `CLAW_PERMISSION_MODE` (`/etc/cloudling/openai.env`) followed by a service restart.
+Change tool access in the built-in Security settings. Changes apply immediately.
 
 ### Web search (optional but recommended)
 

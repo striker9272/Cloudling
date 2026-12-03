@@ -208,7 +208,11 @@ fn run_prompt_with_host_and_event_sink<H: EngineHost>(
     // Resolve the filesystem policy (Security panel `filesystemMode` + trustedRoots)
     // once per run so the dedicated file tools honor it, not just the bash sandbox.
     let _fs_policy_guard = runtime::scoped_filesystem_policy(Some(
-        runtime::load_filesystem_policy_for(workspace_root.as_deref()),
+        if runtime::tool_access::current().is_some() {
+            runtime::FilesystemPolicy { mode: runtime::FilesystemIsolationMode::Off, trusted_roots: Vec::new() }
+        } else {
+            runtime::load_filesystem_policy_for(workspace_root.as_deref())
+        },
     ));
 
     loop {
@@ -355,7 +359,7 @@ impl ClawEngineSession {
         seed_history: Vec<ConversationMessage>,
         extra_system_prompt: Vec<String>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let mut system_prompt = crate::build_system_prompt(&model, permission_mode)?;
+        let mut system_prompt = runtime::server_prompt(&crate::runtime_local_date(), enable_tools)?;
         system_prompt.extend(extra_system_prompt);
         let workspace_tempdir = tempfile::Builder::new().prefix("cloudling-ws-").tempdir()?;
         let working_dir = workspace_tempdir.path().to_path_buf();

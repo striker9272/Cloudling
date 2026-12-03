@@ -34,12 +34,12 @@ LOG_FILE="${SUPPORT_DIR}/openai.log"
 
 DEFAULT_BIND="127.0.0.1:4097"
 DEFAULT_SERVED_MODEL_ID="cloudling"
-DEFAULT_PERMISSION_MODE="read-only"
 BIND=""
 OPENAI_BASE_URL=""
 BACKEND_MODEL=""
 SERVED_MODEL_ID=""
 PERMISSION_MODE=""
+TOOL_ACCESS=""
 WEBSEARCH_URL=""
 API_KEY=""
 UI_MODE=0
@@ -61,7 +61,8 @@ Install:
   --backend-model MODEL       backend/adaptor model id sent to the provider
   --served-model-id MODEL     model id exposed to clients. Default: cloudling
   --bind ADDR                 listen address. Default: 127.0.0.1:4097
-  --permission-mode MODE      read-only | workspace-write | danger-full-access. Default: read-only
+  --tool-access MODE           Server tool access: off, ask (new installs), or full.
+  --permission-mode MODE      Legacy permission mode for migration.
   --api-key VALUE             OPENAI_API_KEY for the backend (optional)
   --websearch-url URL         CLAWD_WEB_SEARCH_BASE_URL (optional)
   --ui                        enable the built-in web UI; configure engine in browser
@@ -93,6 +94,8 @@ while [ $# -gt 0 ]; do
     --served-model-id=*) SERVED_MODEL_ID="${1#*=}"; shift ;;
     --bind) BIND="${2:-}"; shift 2 ;;
     --bind=*) BIND="${1#*=}"; shift ;;
+    --tool-access) TOOL_ACCESS="${2:-}"; shift 2 ;;
+    --tool-access=*) TOOL_ACCESS="${1#*=}"; shift ;;
     --permission-mode) PERMISSION_MODE="${2:-}"; shift 2 ;;
     --permission-mode=*) PERMISSION_MODE="${1#*=}"; shift ;;
     --api-key) API_KEY="${2:-}"; shift 2 ;;
@@ -169,7 +172,10 @@ fi
 # Resolve precedence: flag > built-in default.
 BIND="${BIND:-$DEFAULT_BIND}"
 SERVED_MODEL_ID="${SERVED_MODEL_ID:-$DEFAULT_SERVED_MODEL_ID}"
-PERMISSION_MODE="${PERMISSION_MODE:-$DEFAULT_PERMISSION_MODE}"
+if [ -r "$ENV_FILE" ]; then
+  [ -n "$PERMISSION_MODE" ] || PERMISSION_MODE="$(sed -n 's/^CLAW_PERMISSION_MODE=//p' "$ENV_FILE" | tail -1)"
+  [ -n "$TOOL_ACCESS" ] || TOOL_ACCESS="$(sed -n 's/^CLOUDLING_TOOL_ACCESS=//p' "$ENV_FILE" | tail -1)"
+fi
 # UI mode with no token on a non-loopback bind would expose /ui/*; auto-generate one.
 if [ "$UI_MODE" = "1" ] && [ -z "$UI_TOKEN" ]; then
   UI_TOKEN="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32 || true)"
@@ -190,7 +196,8 @@ write_env() {
   if [ -n "$BACKEND_MODEL" ]; then printf 'OPENAI_MODEL=%s\n' "$BACKEND_MODEL"; fi
   printf 'CLOUDLING_SERVED_MODEL_ID=%s\n' "$SERVED_MODEL_ID"
   printf 'CLOUDLING_OPENAI_BIND=%s\n' "$BIND"
-  printf 'CLAW_PERMISSION_MODE=%s\n' "$PERMISSION_MODE"
+  if [ -n "$PERMISSION_MODE" ]; then printf 'CLAW_PERMISSION_MODE=%s\n' "$PERMISSION_MODE"; fi
+  if [ -n "$TOOL_ACCESS" ]; then printf 'CLOUDLING_TOOL_ACCESS=%s\n' "$TOOL_ACCESS"; fi
   printf 'CLOUDLING_WORKING_DIRECTORY=%s\n' "$WORKDIR"
   if [ -n "$WEBSEARCH_URL" ]; then printf 'CLAWD_WEB_SEARCH_BASE_URL=%s\n' "$WEBSEARCH_URL"; fi
   if [ "$UI_MODE" = "1" ]; then
@@ -220,17 +227,16 @@ if [ -f "\$ENV_FILE" ]; then
   set +a
 fi
 BIND="\${CLOUDLING_OPENAI_BIND:-$DEFAULT_BIND}"
-PERMISSION_MODE="\${CLAW_PERMISSION_MODE:-$DEFAULT_PERMISSION_MODE}"
 WORKDIR="\${CLOUDLING_WORKING_DIRECTORY:-$WORKDIR}"
 mkdir -p "\$WORKDIR"
 cd "\$WORKDIR"
 if [ "\${CLOUDLING_OPENAI_UI:-0}" = "1" ]; then
   # UI mode: the engine can be set in the browser, so no backend is required.
-  exec "$RUNTIME_BIN" --permission-mode "\$PERMISSION_MODE" openai-serve --bind "\$BIND" --ui
+  exec "$RUNTIME_BIN" openai-serve --bind "\$BIND" --ui
 fi
 if [ -z "\${OPENAI_MODEL:-}" ]; then echo "missing OPENAI_MODEL" >&2; exit 64; fi
 if [ -z "\${OPENAI_BASE_URL:-}" ]; then echo "missing OPENAI_BASE_URL" >&2; exit 64; fi
-exec "$RUNTIME_BIN" --permission-mode "\$PERMISSION_MODE" openai-serve --bind "\$BIND"
+exec "$RUNTIME_BIN" openai-serve --bind "\$BIND"
 EOF
 }
 if [ "$DRY_RUN" = "1" ]; then

@@ -1250,8 +1250,39 @@ fn multipart_body(
     body
 }
 
-/// The recognised text of a backend answer: the `text` field of the JSON answer, or the body as
-/// it is when the backend answered with plain text.
+/// A streaming recogniser can revise its partial results. Only the final event contains the
+/// transcript to submit as the user's turn, and an empty final transcript means silence.
+fn transcript_from_event_stream(answer: &str) -> Result<String, String> {
+    let frames = answer.replace("\r\n", "\n").replace('\r', "\n");
+    let mut transcript = None;
+    for frame in frames.trim_start_matches('\u{feff}').split("\n\n") {
+        let data: Vec<_> = frame
+            .lines()
+            .filter_map(|line| line.strip_prefix("data:"))
+            .collect();
+        if data.is_empty() {
+            continue;
+        }
+        let payload = data.join("\n");
+        if payload.trim() == "[DONE]" {
+            break;
+        }
+        let event: Value = serde_json::from_str(&payload)
+            .map_err(|error| format!("Invalid STT stream event: {error}"))?;
+        match event["type"].as_str() {
+            Some("transcript.text.done") => {
+                let text = event["text"].as_str().ok_or("STT final event has no transcript text")?;
+                transcript = Some(text.trim().to_owned());
+            }
+            Some("error") => return Err("STT backend reported a transcription error".into()),
+            Some(_) => {}
+            None => return Err("STT stream event has no type".into()),
+        }
+    }
+    transcript.ok_or_else(|| "STT stream ended without a final transcript".into())
+}
+
+/// Read a non-streaming transcription returned as JSON or as plain text.
 fn transcript_from_answer(answer: &str) -> Result<String, String> {
     match serde_json::from_str::<Value>(answer) {
         Ok(Value::Object(map)) => match map.get("text") {
@@ -1297,12 +1328,22 @@ async fn transcribe(
             .await
             .map_err(|error| format!("STT backend unreachable: {error}"))?;
         let status = response.status().as_u16();
+        let event_stream = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("text/event-stream"));
         let answer = response
             .text()
             .await
             .map_err(|error| format!("STT backend answer could not be read: {error}"))?;
         if (200..300).contains(&status) {
-            return transcript_from_answer(&answer);
+            return if event_stream {
+                transcript_from_event_stream(&answer)
+            } else {
+                transcript_from_answer(&answer)
+            };
         }
         if (status == 400 || status == 422) && with_extra {
             eprintln!(
@@ -1877,5 +1918,33 @@ mod tests {
         assert_eq!(transcript_from_answer("\"Привет.\"").unwrap(), "Привет.");
         assert!(transcript_from_answer("{\"error\":\"x\"}").is_err());
         assert!(transcript_from_answer("[1]").is_err());
+    }
+
+    #[test]
+    fn transcript_stream_uses_final_text_even_when_it_differs_from_deltas() {
+        let stream = concat!(
+            ": heartbeat\r\n\r\n",
+            "data: {\"type\":\"transcript.text.delta\",\"delta\":\"draft\"}\r\n\r\n",
+            "event: transcript.text.done\r\n",
+            "data: {\"type\":\"transcript.text.done\",\r\n",
+            "data: \"text\":\"Final words.\"}\r\n\r\n",
+            "data: [DONE]\r\n\r\n",
+        );
+        assert_eq!(transcript_from_event_stream(stream).unwrap(), "Final words.");
+    }
+
+    #[test]
+    fn transcript_stream_accepts_silence_only_with_a_final_event() {
+        let silent = r#"data: {"type":"transcript.text.done","text":""}"#;
+        assert_eq!(transcript_from_event_stream(silent).unwrap(), "");
+        for invalid in [
+            "data: {\"type\":\"transcript.text.delta\",\"delta\":\"draft\"}\n\ndata: [DONE]",
+            "data: {\"type\":\"transcript.text.done\"}",
+            "data: {\"type\":\"error\"}",
+            "data: {",
+            "",
+        ] {
+            assert!(transcript_from_event_stream(invalid).is_err(), "{invalid}");
+        }
     }
 }

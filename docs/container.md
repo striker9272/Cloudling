@@ -28,7 +28,7 @@ The quickest path is the bundled compose file, which exposes the container on ho
 export CLOUDLING_UI_TOKEN="$(openssl rand -hex 16)"
 # Optional: point at a backend now, or leave unset and configure the engine in the browser.
 export OPENAI_BASE_URL="http://your-backend:8080/v1" OPENAI_MODEL="your-model"
-export CLAW_PERMISSION_MODE="danger-full-access"   # default in the image is read-only
+export CLOUDLING_TOOL_ACCESS="ask"
 
 docker compose -f docker/compose.yaml up --build -d
 # open http://<host>:4098/ and enter CLOUDLING_UI_TOKEN when prompted
@@ -41,7 +41,7 @@ docker build -f docker/Dockerfile -t cloudling:dev .
 docker run -d -p 4098:4097 \
   -e CLOUDLING_UI_TOKEN="$(openssl rand -hex 16)" \
   -e OPENAI_BASE_URL="http://your-backend:8080/v1" -e OPENAI_MODEL="your-model" \
-  -e CLAW_PERMISSION_MODE="danger-full-access" \
+  -e CLOUDLING_TOOL_ACCESS="ask" \
   -v cloudling-ui-data:/data/ui -v cloudling-workspace:/workspace \
   cloudling:dev
 ```
@@ -55,7 +55,7 @@ addresses are hardcoded.
 | --- | --- | --- |
 | `CLOUDLING_OPENAI_BIND` | `0.0.0.0:4097` | Bind address inside the container (mapped to a host port). |
 | `CLOUDLING_UI_TOKEN` | *(unset)* | Bearer token for `/ui/*`. **Required** for a non-loopback bind, else `/ui/*` return 403. |
-| `CLAW_PERMISSION_MODE` | `read-only` | Tool permission mode (`read-only` / `workspace-write` / `danger-full-access`). |
+| `CLOUDLING_TOOL_ACCESS` | `ask` on new installations | Initial server tool mode (`off`, `ask`, or `full`). The saved UI setting takes precedence. |
 | `CLOUDLING_WORKING_DIRECTORY` | `/workspace` | Agent working directory (mount a volume to persist). |
 | `CLOUDLING_UI_DATA_DIR` | `/data/ui` | SQLite store for dialogs/presets/settings (mount a volume to persist). |
 | `OPENAI_BASE_URL` / `OPENAI_MODEL` / `OPENAI_API_KEY` | *(unset)* | Backend engine. Leave unset to configure it in the browser on first run. |
@@ -69,9 +69,7 @@ are typically blocked anyway (Docker seccomp; on hosts like Ubuntu 24.04 also Ap
 isolation off makes `cloudling sandbox` report an honest **Active** state instead of a noisy fallback warning.
 The agent's tools run directly inside the container.
 
-> Note on the `filesystem` mode: it does **not** confine the agent's filesystem — it only redirects
-> `HOME`/`TMPDIR` into the workspace. Inside the image the real boundary is the container; on a bare host the
-> agent's reach is bounded by the working folder and the permission mode, not by the sandbox's filesystem mode.
+> In full access mode, tools can access the files and mounts available to the container user.
 
 ### Published image (GHCR)
 

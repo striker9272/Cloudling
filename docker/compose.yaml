@@ -22,7 +22,8 @@ services:
       - "${CLOUDLING_HOST_PORT:-4098}:4097"   # host 4098 -> container 4097
     environment:
       CLOUDLING_OPENAI_BIND: "0.0.0.0:4097"
-      CLAW_PERMISSION_MODE: "${CLAW_PERMISSION_MODE:-read-only}"
+      CLOUDLING_TOOL_ACCESS: "${CLOUDLING_TOOL_ACCESS:-}"
+      CLAW_PERMISSION_MODE: "${CLAW_PERMISSION_MODE:-}"
       CLOUDLING_UI_TOKEN: "${CLOUDLING_UI_TOKEN:?set CLOUDLING_UI_TOKEN in your env before up}"
       # Optional backend — empty values are dropped by the entrypoint (UI first-run setup).
       OPENAI_BASE_URL: "${OPENAI_BASE_URL:-}"

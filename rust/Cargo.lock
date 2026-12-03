@@ -477,6 +477,7 @@ dependencies = [
  "commands",
  "compat-harness",
  "crossterm",
+ "getrandom 0.2.17",
  "log",
  "mock-anthropic-service",
  "plugins",

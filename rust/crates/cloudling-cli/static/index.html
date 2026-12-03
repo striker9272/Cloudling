@@ -108,28 +108,16 @@
     <div class="body">
       <div class="fld" style="margin-top:10px;"><div class="lab" data-i18n="settings.accessLevel">Access level</div>
         <select id="accessPreset">
-          <option value="read" data-i18n="access.read">Read-only</option>
-          <option value="workspace" data-i18n="access.workspace">Working folder</option>
+          <option value="off" data-i18n="access.off">Tools off</option>
+          <option value="ask" data-i18n="access.ask">Ask before each call</option>
           <option value="full" data-i18n="access.full">Full access</option>
         </select>
       </div>
       <div class="note" id="accessNote"></div>
-      <div class="fld" id="accessFolderFld"><div class="lab" data-i18n="settings.workFolder">Working folder</div>
-        <div class="fieldrow"><input id="accessFolder" placeholder="path to the working folder" data-i18n-ph="settings.workFolderPh" /><button class="verify" id="accessBrowse" type="button" title="Pick a folder on the server" aria-label="Pick a folder on the server" data-i18n-title="settings.pickFolder" data-i18n-aria="settings.pickFolder"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button></div>
-      </div>
       <div class="note" data-i18n="settings.applyNextMsg">Applies from the next message — no restart needed.</div>
       <div class="acts"><button class="primary" id="accessSave" data-i18n="common.save">Save</button></div>
       <div class="savemsg" id="accessMsg" hidden></div>
-      <details class="adv">
-        <summary data-i18n="settings.advanced">Advanced</summary>
-        <div class="subhead" style="margin-top:8px;" data-i18n="settings.trustedRoots">Additional trusted folders</div>
-        <div class="note" style="margin-top:0;" data-i18n="settings.trustedRootsNote">Folders outside the working one that the agent may also access (in “Working folder” mode). One path per line.</div>
-        <div class="fld"><textarea class="cfgta" id="cfgTrusted" placeholder="e.g. /home/user/shared" data-i18n-ph="settings.trustedRootsPh"></textarea></div>
-        <div class="subhead" data-i18n="settings.toolRules">Tool access rules</div>
-        <div class="note" style="margin-top:0;" data-i18n="settings.toolRulesNote">Fine-tuning for advanced users: which tools to always allow or deny. One rule per line.</div>
-        <div class="fld"><div class="lab" data-i18n="settings.allow">Allow</div><textarea class="cfgta" id="cfgAllow" placeholder="One rule per line" data-i18n-ph="settings.rulePh"></textarea></div>
-        <div class="fld"><div class="lab" data-i18n="settings.deny">Deny</div><textarea class="cfgta" id="cfgDeny" placeholder="One rule per line" data-i18n-ph="settings.rulePh"></textarea></div>
-      </details>
+
     </div>
   </details>
 </aside>
@@ -236,15 +224,16 @@
   </div>
 </div>
 
-<div class="modal-scrim" id="browseScrim" hidden>
-  <div class="modal browse">
-    <div class="mtitle" data-i18n="browse.title">Folder on this server</div>
-    <div class="browse-roots" id="browseRoots"></div>
-    <div class="browse-path" id="browsePath"></div>
-    <div class="browse-list" id="browseList"></div>
-    <div class="mact"><button class="mcancel" id="browseCancel" data-i18n="common.cancel">Cancel</button><button class="msave" id="browsePick" data-i18n="browse.pick">Pick this folder</button></div>
+<dialog class="modal tool-approval" id="toolApproval" aria-labelledby="approvalTitle">
+  <h2 class="mtitle" id="approvalTitle" data-i18n="approval.title">Allow this tool call?</h2>
+  <strong id="approvalTool"></strong><pre id="approvalInput"></pre>
+  <div id="approvalError" role="status"></div>
+  <div class="mact">
+    <button class="mcancel" id="approvalEnd" data-i18n="call.end" hidden>End</button>
+    <button class="mcancel" data-answer="deny" data-i18n="approval.deny" autofocus>Decline</button>
+    <button class="msave" data-answer="allow" data-i18n="approval.once">Allow once</button>
   </div>
-</div>
+</dialog>
 
 <script src="/app.js"></script>
 </body>
